@@ -169,6 +169,32 @@
   .memsec{margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
   .memsec h3{margin:0;font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
   .memsec label.tog{display:flex;justify-content:space-between;align-items:center;background:var(--bg2);padding:12px 14px;border-radius:12px;margin:6px 0;font-size:15px}
+  .plmgr-head{display:flex;justify-content:space-between;align-items:baseline}
+  .plmgr h3{margin:0;font-size:13px;text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
+  .plrow{display:flex;align-items:center;gap:10px;background:var(--bg2);border-radius:12px;padding:8px 8px 8px 10px;margin-top:8px}
+  .plno{flex:none;width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--pink),var(--violet));color:#fff;font-weight:900;display:flex;align-items:center;justify-content:center;font-size:14px}
+  .plinfo{flex:1;min-width:0}
+  .plinfo b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+  .plinfo small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .plbtns{display:flex;gap:4px;flex:none}
+  .plbtns button{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--text);font-size:15px;padding:0}
+  .plbtns button:disabled{opacity:.25}
+  .plrepl{background:var(--bg2);border-radius:12px;padding:10px;margin-top:4px}
+  .plrepl .r1{display:flex;gap:8px;flex-wrap:wrap}
+  .plrepl input{flex:1 1 220px;min-width:0}
+  .plrepl .btn{flex:1 1 90px;width:auto;margin:0}
+  @media (max-width:520px){
+    .plrow{flex-wrap:wrap;row-gap:6px}
+    .plinfo{flex:1 1 calc(100% - 40px)}
+    .plbtns{flex:1 1 100%;justify-content:flex-end}
+    .plbtns button{flex:1;max-width:64px}
+  }
+  .plrepl select{margin-top:8px}
+  .pb{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;border-radius:11px;border:1.5px solid var(--violet);color:var(--text);font-size:11px;font-weight:800}
+  .pb.gone{opacity:.4}
+  .pllegend{font-size:12px;color:var(--muted);margin:8px 0 0;line-height:1.6}
+  .pllegend:empty{display:none}
+  .frompl{margin-top:8px;font-size:13px;color:var(--muted);display:flex;align-items:center;justify-content:center;gap:6px}
   /* played list */
   .playedhead{display:flex;justify-content:space-between;align-items:center;gap:10px}
   .playedhead h2{margin:0;font-size:21px}
@@ -225,6 +251,7 @@
         <h2 style="margin:6px 0" id="idleTitle"></h2>
         <p class="muted" id="idleInfo"></p>
         <button class="btn" id="startBtn">Play a song</button>
+        <p class="muted" style="font-size:13px" id="idleHint">You can add up to 8 playlists in the Deck tab.</p>
       </div>
       <p class="err" id="idleErr"></p>
     </div>
@@ -259,13 +286,17 @@
 
   <!-- ============ DECK ============ -->
   <section class="panel" id="deckPanel">
-    <div class="loadrow">
-      <input id="plInput" type="text" placeholder="Paste a Spotify playlist link" autocapitalize="off" spellcheck="false">
-      <button class="btn small" id="loadBtn">Load</button>
+    <div class="plmgr">
+      <div class="plmgr-head"><h3>Playlists in this game</h3><span class="muted" id="plCount"></span></div>
+      <div id="plList"></div>
+      <div class="loadrow" id="addRow" style="margin-top:10px">
+        <input id="plInput" type="text" placeholder="Paste a Spotify playlist link" autocapitalize="off" spellcheck="false">
+        <button class="btn small" id="loadBtn">Add</button>
+      </div>
+      <div style="margin-top:8px" id="recentRow"><select id="recent"><option value="">Add a recent playlist…</option></select></div>
+      <p id="deckMsg" style="font-size:14px;margin:8px 0 0"></p>
     </div>
-    <div style="margin-top:8px"><select id="recent"><option value="">Recent playlists…</option></select></div>
-    <p id="deckMsg" style="font-size:14px;margin:8px 0 0"></p>
-    <div id="dashEmpty" class="muted" style="margin-top:14px">Load a playlist to see its decade chart.</div>
+    <div id="dashEmpty" class="muted" style="margin-top:14px">Add a playlist to see its decade chart.</div>
     <div id="dash" style="display:none">
       <p class="plname" id="plName"></p>
       <div class="muted" id="plOwner" style="font-size:14px"></div>
@@ -305,6 +336,7 @@
     <div class="playedhead"><h2>Played songs</h2></div>
     <div style="margin-top:10px"><select id="gameSel"></select></div>
     <p class="muted" id="playedSummary" style="font-size:14px;margin:10px 0 0"></p>
+    <p class="pllegend" id="plLegend"></p>
     <div id="playedList"></div>
     <div class="tools">
       <button class="btn ghost small" id="copyPlayedBtn">Copy list</button>
@@ -2948,6 +2980,9 @@ const BUCKETS = [
 const BK = Object.fromEntries(BUCKETS.map(b => [b.k, b]));
 const decade = y => y < 1950 ? 'before' : y >= 2020 ? '2020' : String(Math.floor(y / 10) * 10);
 let PL = null, RUN = null;
+// Up to 8 playlists play together. SLOTS = their ids in order (shown as 1, 2, 3…); PARTS = their track lists.
+const MAX_PL = 8;
+let SLOTS = [], PARTS = [], TRACKMAP = new Map(), REPLACING = -1;
 const YEARS = {}, OV = {};      // checked years, your corrections
 function loadCaches(){
   // remove results of the old MusicBrainz/Wikidata check
@@ -2970,7 +3005,7 @@ function bucketOf(t){
   const y = spotifyYear(t.d);
   return { b: (!y || isCompilation(t)) ? 'unsure' : decade(y), pending:false };
 }
-function freshRun(){ const en = {}; BUCKETS.forEach(b => en[b.k] = true); return { used: [], enabled: en, cur:null, curB:null, phase:'idle', log: [], started: null }; }
+function freshRun(){ const en = {}; BUCKETS.forEach(b => en[b.k] = true); return { used: [], enabled: en, cur:null, curB:null, curPl:null, phase:'idle', log: [], started: null }; }
 // Every song dealt in this game, in order: { id, t, a, y, st: playing | revealed | skipped, ts }
 const yearFor = id => OV[id] || memY(id) || (YEARS[id] && YEARS[id].y) || (trackById(id) && spotifyYear(trackById(id).d)) || null;
 const logFind = id => RUN && RUN.log ? RUN.log.find(e => e.id === id) : null;
@@ -2979,8 +3014,8 @@ function ensureLog(){
   RUN.log = RUN.used.map(id => { const t = trackById(id) || { t:'?', a:[] };
     return { id, t: t.t, a: t.a.join(', '), y: yearFor(id), st: id === RUN.cur && RUN.phase === 'playing' ? 'playing' : 'revealed', ts: Date.now() }; });
 }
-function saveRun(){ if(PL) LS.set('run_' + PL.id, RUN); }
-const trackById = id => PL && PL.tracks.find(t => t.id === id);
+function saveRun(){ if(RUN) LS.set('game', RUN); }
+const trackById = id => TRACKMAP.get(id);
 function eligible(){
   const used = new Set(RUN.used), skip = skipPlayed();
   return PL.tracks.filter(t => !used.has(t.id) && !(skip && playedBefore(t)) && RUN.enabled[bucketOf(t).b] !== false);
@@ -3470,9 +3505,13 @@ function nextSong(){
     $('#idleErr').textContent = 'No songs left in the selected decades.' + (skipPlayed() ? ' Songs from earlier games are being skipped; untick that under Deck → Memory, or use "Reset played songs".' : ' Start a new game or tick more decades in the Deck tab.');
     return;
   }
-  const pick = pool[randInt(pool.length)];
-  RUN.used.push(pick.id); RUN.cur = pick.id; RUN.curB = bucketOf(pick); RUN.phase = 'playing';
-  RUN.log.push({ id: pick.id, t: pick.t, a: pick.a.join(', '), y: null, st: 'playing', ts: Date.now() });
+  // first draw a playlist (among those that still have songs), then a song from it
+  const ok = new Set(pool.map(t => t.id));
+  const choices = PL.parts.map(p => ({ p, list: p.list.filter(t => ok.has(t.id)) })).filter(x => x.list.length);
+  const ch = choices[randInt(choices.length)];
+  const pick = ch.list[randInt(ch.list.length)];
+  RUN.used.push(pick.id); RUN.cur = pick.id; RUN.curB = bucketOf(pick); RUN.curPl = ch.p.id; RUN.phase = 'playing';
+  RUN.log.push({ id: pick.id, t: pick.t, a: pick.a.join(', '), y: null, st: 'playing', ts: Date.now(), pl: ch.p.id, pn: partNo(ch.p.id) });
   memPlayed(pick);
   if(!RUN.started) RUN.started = Date.now();
   saveRun();
@@ -3526,7 +3565,8 @@ function renderAnswer(){
     '<div class="year">' + (year || '????') + '</div>' +
     '<div class="decade">' + (year ? b.label : 'Year unknown') + '</div>' +
     '<div class="title">' + escH(t.t) + '</div>' +
-    '<div class="artist">' + escH(t.a.join(', ')) + '</div>' + badge +
+    '<div class="artist">' + escH(t.a.join(', ')) + '</div>' +
+    (RUN.curPl && partNo(RUN.curPl) ? '<div class="frompl"><span class="pb">' + partNo(RUN.curPl) + '</span>' + escH(partName(RUN.curPl)) + '</div>' : '') + badge +
     '<p class="muted" style="font-size:13px;margin:8px 0 0">' + escH(ov ? 'The automatic year was ' + (r.y || 'unknown') + '.' : r.why) + '</p>' +
     '<div class="btnrow">' +
       '<a class="btn small' + (conf === 'check' ? '' : ' ghost') + '" href="' + g + '" target="_blank" rel="noopener">Check on Google</a>' +
@@ -3661,8 +3701,9 @@ function renderPlay(){
   $('#idlePl').style.display = PL ? '' : 'none';
   if(PL){
     const left = eligible().length;
-    $('#idleTitle').textContent = PL.name;
-    $('#idleInfo').textContent = fmt(left) + ' songs ready' + (RUN.used.length ? ' · ' + RUN.used.length + ' played this game' : '');
+    $('#idleTitle').textContent = PARTS.length === 1 ? PARTS[0].name : PARTS.length + ' playlists';
+    $('#idleInfo').textContent = fmt(left) + ' songs ready' + (PARTS.length > 1 ? ' from ' + PARTS.length + ' playlists' : '') + (RUN.used.length ? ' · ' + RUN.used.length + ' played this game' : '');
+    $('#idleHint').style.display = PARTS.length < MAX_PL ? '' : 'none';
     $('#startBtn').textContent = RUN.used.length ? 'Next song' : 'Play the first song';
     $('#startBtn').disabled = !left;
   }
@@ -3673,13 +3714,17 @@ let deckQueued = false;
 function scheduleDeck(){ if(deckQueued) return; deckQueued = true; setTimeout(() => { deckQueued = false; renderDeck(); }, 500); }
 function renderDeck(){
   updateRecent();
+  renderPlaylists();
   renderMemory();
   if(!PL){ $('#dash').style.display = 'none'; $('#dashEmpty').style.display = ''; renderPlayed(); return; }
   $('#dash').style.display = ''; $('#dashEmpty').style.display = 'none';
-  $('#plName').textContent = PL.name;
-  const sk = PL.skipped || {}, pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  $('#plName').textContent = PARTS.length === 1 ? PARTS[0].name : 'All ' + PARTS.length + ' playlists together';
+  const sk = {}, pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  PARTS.forEach(p => Object.entries(p.skipped || {}).forEach(([k, v]) => { sk[k] = (sk[k] || 0) + v; }));
+  const shared = PARTS.reduce((n, p) => n + p.tracks.length, 0) - PL.tracks.length;
   const skippedTxt = [sk.duplicates && pl(sk.duplicates, 'duplicate'), sk.local && pl(sk.local, 'local file'), sk.unavailable && sk.unavailable + ' not playable in your country', sk.other && sk.other + ' podcast/other'].filter(Boolean).join(', ');
-  $('#plOwner').textContent = (PL.owner ? 'by ' + PL.owner + ' · ' : '') + fmt(PL.tracks.length) + ' playable songs' + (skippedTxt ? ' (left out: ' + skippedTxt + ')' : '');
+  $('#plOwner').textContent = (PARTS.length === 1 && PARTS[0].owner ? 'by ' + PARTS[0].owner + ' · ' : '') + fmt(PL.tracks.length) + ' playable songs' +
+    (shared > 0 ? ' (' + pl(shared, 'song') + ' appear in more than one playlist and count once)' : '') + (skippedTxt ? ' · left out: ' + skippedTxt : '');
   const c = counts();
   const usedN = BUCKETS.reduce((n, b) => n + c[b.k].used, 0);
   const unsure = c.unsure.used + c.unsure.avail + c.unsure.pend;
@@ -3710,9 +3755,189 @@ function renderDeck(){
   renderPlayed();
 }
 function updateRecent(){
-  const rec = LS.get('recent', []);
-  const html = '<option value="">Recent playlists…</option>' + rec.map(r => '<option value="' + escH(r.id) + '">' + escH(r.name) + ' (' + r.n + ')</option>').join('');
+  const rec = LS.get('recent', []).filter(r => !SLOTS.includes(r.id));
+  const html = '<option value="">Add a recent playlist…</option>' + rec.map(r => '<option value="' + escH(r.id) + '">' + escH(r.name) + ' (' + r.n + ')</option>').join('');
   if($('#recent').innerHTML !== html) $('#recent').innerHTML = html;
+  $('#recentRow').style.display = rec.length && SLOTS.length < MAX_PL ? '' : 'none';
+}
+function renderPlaylists(){
+  const box = $('#plList'); if(!box) return;
+  const elig = PL ? new Set(eligible().map(t => t.id)) : new Set();
+  $('#plCount').textContent = SLOTS.length ? SLOTS.length + ' of ' + MAX_PL : '';
+  const recent = LS.get('recent', []).filter(r => !SLOTS.includes(r.id));
+  box.innerHTML = PARTS.map((p, i) => {
+    const left = (p.list || []).filter(t => elig.has(t.id)).length;
+    return '<div class="plrow"><span class="plno">' + (i + 1) + '</span>' +
+      '<div class="plinfo"><b>' + escH(p.name) + '</b><small>' + fmt(p.tracks.length) + ' songs · ' + fmt(left) + ' left' + (p.owner ? ' · ' + escH(p.owner) : '') + '</small></div>' +
+      '<div class="plbtns">' +
+        '<button data-act="up" data-i="' + i + '" title="Move up" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button data-act="down" data-i="' + i + '" title="Move down" aria-label="Move down"' + (i === PARTS.length - 1 ? ' disabled' : '') + '>↓</button>' +
+        '<button data-act="swap" data-i="' + i + '" title="Replace with another playlist" aria-label="Replace">⇄</button>' +
+        '<button data-act="del" data-i="' + i + '" title="Remove from the game" aria-label="Remove">✕</button>' +
+      '</div></div>' +
+      (REPLACING === i ? '<div class="plrepl"><div class="r1"><input id="replInput" type="text" placeholder="Link to the new playlist ' + (i + 1) + '" autocapitalize="off" spellcheck="false">' +
+        '<button class="btn small" id="replGo">Replace</button><button class="btn ghost small" id="replCancel">Cancel</button></div>' +
+        (recent.length ? '<select id="replRecent"><option value="">…or pick a recent playlist</option>' + recent.map(r => '<option value="' + escH(r.id) + '">' + escH(r.name) + ' (' + r.n + ')</option>').join('') + '</select>' : '') +
+        '</div>' : '');
+  }).join('');
+  box.querySelectorAll('button[data-act]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.i, act = b.dataset.act;
+    if(act === 'up') movePlaylist(i, -1);
+    else if(act === 'down') movePlaylist(i, 1);
+    else if(act === 'del') removePlaylist(i);
+    else if(act === 'swap'){ REPLACING = REPLACING === i ? -1 : i; renderPlaylists(); const inp = $('#replInput'); if(inp) inp.focus(); }
+  });
+  if(REPLACING >= 0 && $('#replGo')){
+    const goRepl = () => { const id = parsePlaylistId($('#replInput').value); if(!id){ deckMsg('That isn\'t a Spotify playlist link.', 'err'); return; } addPlaylist(id, REPLACING); };
+    $('#replGo').onclick = goRepl;
+    $('#replInput').onkeydown = e => { if(e.key === 'Enter') goRepl(); };
+    $('#replCancel').onclick = () => { REPLACING = -1; renderPlaylists(); };
+    if($('#replRecent')) $('#replRecent').onchange = e => { if(e.target.value) addPlaylist(e.target.value, REPLACING, true); };
+  }
+  $('#addRow').style.display = SLOTS.length >= MAX_PL ? 'none' : '';
+  $('#plInput').placeholder = SLOTS.length ? 'Paste a link to add playlist ' + (SLOTS.length + 1) : 'Paste a Spotify playlist link';
+}
+
+/* ============================== playlist storage (track lists can be big, so they go to IndexedDB) ============================== */
+const IDB = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    if(typeof indexedDB === 'undefined'){ rej(new Error('no IndexedDB')); return; }
+    const r = indexedDB.open('hidden-track', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const tx = async (mode, fn) => {
+    const db = await open();
+    return new Promise((res, rej) => {
+      const t = db.transaction('kv', mode), req = fn(t.objectStore('kv'));
+      t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+    });
+  };
+  return { get: k => tx('readonly', st => st.get(k)), set: (k, v) => tx('readwrite', st => st.put(v, k)), del: k => tx('readwrite', st => st.delete(k)) };
+})();
+async function plGet(id){
+  try{ const v = await IDB.get('pl_' + id); if(v) return v; }catch{}
+  const old = LS.get('pl_' + id, null);
+  if(old){ try{ await IDB.set('pl_' + id, old); LS.del('pl_' + id); }catch{} }   // move older copies out of the small storage
+  return old;
+}
+async function plPut(pl){ try{ await IDB.set('pl_' + pl.id, pl); return true; }catch{ return LS.set('pl_' + pl.id, pl); } }
+async function plDrop(id){ try{ await IDB.del('pl_' + id); }catch{} LS.del('pl_' + id); }
+
+/* ============================== playlists: add, replace, reorder, remove ============================== */
+function buildPL(){
+  TRACKMAP = new Map();
+  const tracks = [];
+  for(const p of PARTS){
+    p.list = [];
+    for(const t of p.tracks){
+      let x = TRACKMAP.get(t.id);
+      if(!x){ x = Object.assign({}, t, { src: [] }); TRACKMAP.set(t.id, x); tracks.push(x); }
+      if(!x.src.includes(p.id)) x.src.push(p.id);
+      p.list.push(x);
+    }
+  }
+  PL = PARTS.length ? { id: 'game', name: PARTS.map(p => p.name).join(' + '), tracks, parts: PARTS } : null;
+}
+const partNo = id => SLOTS.indexOf(id) + 1;
+const partName = id => { const p = PARTS.find(x => x.id === id); return p ? p.name : ''; };
+function saveSlots(){ LS.set('slots', SLOTS); }
+function rememberRecent(pl){
+  const rec = LS.get('recent', []).filter(r => r.id !== pl.id);
+  rec.unshift({ id: pl.id, name: pl.name, n: pl.tracks.length });
+  rec.slice(16).forEach(r => { if(!SLOTS.includes(r.id)) plDrop(r.id); });
+  LS.set('recent', rec.slice(0, 16));
+}
+function afterPlaylistsChange(){
+  buildPL();
+  resolveMemory();
+  if(PL) for(const t of PL.tracks) if(OV[t.id]){ memSetYear(t, OV[t.id], 'you'); delete OV[t.id]; LS.del('ov_' + t.id); }
+  if(RUN && RUN.cur && !TRACKMAP.has(RUN.cur)){ RUN.cur = null; RUN.curB = null; RUN.curPl = null; RUN.phase = 'idle'; saveRun(); }
+  if(RUN && RUN.curPl && !SLOTS.includes(RUN.curPl) && RUN.cur){
+    const t = TRACKMAP.get(RUN.cur); if(t && t.src.length) RUN.curPl = t.src[0];   // song is also in another playlist
+  }
+  renderPlay(); renderDeck();
+}
+function plErrorMsg(e){
+  if(e.status === 404) return 'Playlist not found. It must be public (or yours). Playlists made by Spotify itself, such as "All Out 80s", can\'t be read. Copy their songs into a playlist of your own.';
+  if(e.status === 403) return 'Spotify refused (403). Is your account added under User Management in the developer dashboard? If you used an older version of this app, log out in Settings and log in again.';
+  return 'Couldn\'t load the playlist: ' + escH(e.message);
+}
+let plBusy = false;
+function setLoadBusy(b){ ['#loadBtn', '#loadBtn2', '#replGo'].forEach(sel => { const el = $(sel); if(el) el.disabled = b; }); }
+// Adds a playlist (slot = null), replaces the one at position `slot`, or refreshes one already in the game.
+async function addPlaylist(id, slot, useCache){
+  if(plBusy) return;
+  const msg = (h, c) => { deckMsg(h, c); $('#idleErr').innerHTML = c === 'err' ? h : ''; };
+  const already = SLOTS.indexOf(id);
+  if(slot == null && already < 0 && SLOTS.length >= MAX_PL){ msg('This game already has ' + MAX_PL + ' playlists. Remove or replace one first.', 'err'); return; }
+  if(slot != null && already >= 0 && already !== slot){ msg('That playlist is already number ' + (already + 1) + ' in this game.', 'err'); return; }
+  plBusy = true; setLoadBusy(true);
+  let pl = useCache ? await plGet(id) : null;
+  try{
+    if(!pl){ msg('Loading playlist…'); pl = await fetchPlaylist(id, (n, total) => msg('Loading songs: ' + fmt(n) + (total ? ' / ' + fmt(total) : '') + '…')); }
+  }catch(e){
+    plBusy = false; setLoadBusy(false);
+    if(e instanceof AuthError){ overlay('ovLogin'); return; }
+    msg(plErrorMsg(e), 'err'); return;
+  }
+  plBusy = false; setLoadBusy(false);
+  if(!pl.tracks.length){ msg('This playlist has no playable songs.', 'err'); return; }
+  await plPut(pl);
+  let note;
+  if(already >= 0 && (slot == null || slot === already)){ PARTS[already] = pl; note = 'Playlist ' + (already + 1) + ' updated from Spotify: ' + fmt(pl.tracks.length) + ' songs.'; }
+  else if(slot != null){ SLOTS[slot] = id; PARTS[slot] = pl; note = 'Playlist ' + (slot + 1) + ' is now “' + escH(pl.name) + '” (' + fmt(pl.tracks.length) + ' songs).'; }
+  else { SLOTS.push(id); PARTS.push(pl); note = 'Added as playlist ' + SLOTS.length + ': “' + escH(pl.name) + '” (' + fmt(pl.tracks.length) + ' songs).'; }
+  REPLACING = -1;
+  saveSlots(); rememberRecent(pl);
+  msg(note, 'ok');
+  afterPlaylistsChange();
+}
+function movePlaylist(i, d){
+  const j = i + d; if(j < 0 || j >= SLOTS.length) return;
+  [SLOTS[i], SLOTS[j]] = [SLOTS[j], SLOTS[i]]; [PARTS[i], PARTS[j]] = [PARTS[j], PARTS[i]];
+  if(REPLACING === i) REPLACING = j; else if(REPLACING === j) REPLACING = i;
+  saveSlots(); deckMsg(''); afterPlaylistsChange();
+}
+function removePlaylist(i){
+  const p = PARTS[i]; if(!p) return;
+  const curHere = RUN && RUN.cur && RUN.phase !== 'idle' && (p.list || []).some(t => t.id === RUN.cur) &&
+    !PARTS.some((q, k) => k !== i && (q.list || []).some(t => t.id === RUN.cur));
+  if(!confirm('Remove playlist ' + (i + 1) + ' “' + p.name + '” from this game?' + (curHere ? ' The song now playing comes from it and will stop.' : '') +
+    ' Played songs and your years stay in the memory.')) return;
+  if(curHere && deviceId) api('/me/player/pause?device_id=' + encodeURIComponent(deviceId), { method:'PUT' }).catch(() => {});
+  SLOTS.splice(i, 1); PARTS.splice(i, 1);
+  if(REPLACING === i) REPLACING = -1; else if(REPLACING > i) REPLACING--;
+  saveSlots(); deckMsg('Playlist removed. The others were renumbered.', 'ok'); afterPlaylistsChange();
+}
+// Start-up: the game and its playlists come back exactly as they were.
+async function loadGame(){
+  let slots = LS.get('slots', null);
+  const legacy = LS.get('current', null);
+  if(!slots){ slots = legacy ? [legacy] : []; }
+  RUN = LS.get('game', null);
+  if(!RUN){
+    RUN = (legacy && LS.get('run_' + legacy, null)) || freshRun();
+    (RUN.log || []).forEach(e => { if(!e.pl && legacy){ e.pl = legacy; e.pn = 1; } });
+    if(RUN.cur && !RUN.curPl && legacy) RUN.curPl = legacy;
+  }
+  const parts = [];
+  for(const id of slots.slice(0, MAX_PL)){
+    let pl = await plGet(id);
+    if(!pl){
+      try{ deckMsg('Loading playlist ' + (parts.length + 1) + ' from Spotify…'); pl = await fetchPlaylist(id); await plPut(pl); }
+      catch(e){ if(e instanceof AuthError){ overlay('ovLogin'); return; } deckMsg(plErrorMsg(e), 'err'); }
+    }
+    if(pl) parts.push(pl);
+  }
+  PARTS = parts; SLOTS = parts.map(p => p.id);
+  saveSlots(); saveRun();
+  afterPlaylistsChange();
+  ensureLog();
+  if(RUN.phase === 'playing' || RUN.phase === 'revealed') deviceId = null;
+  if(RUN.phase === 'playing') setPaused(true);
+  if(RUN.phase === 'revealed' && !YEARS[RUN.cur]) reveal();
 }
 
 /* ============================== played songs ============================== */
@@ -3721,7 +3946,9 @@ function archiveGame(){
   if(!RUN || !RUN.log || !RUN.log.length) return;
   const games = LS.get('games', []);
   games.unshift({ id: randStr(8), pl: PL ? PL.name : 'Playlist', start: RUN.started || RUN.log[0].ts, end: Date.now(),
-    log: RUN.log.map(e => ({ id: e.id, t: e.t, a: e.a, y: yearFor(e.id) || e.y, st: e.st === 'playing' ? 'skipped' : e.st })) });
+    pls: PARTS.map(p => ({ id: p.id, name: p.name })),
+    log: RUN.log.map(e => ({ id: e.id, t: e.t, a: e.a, y: yearFor(e.id) || e.y, st: e.st === 'playing' ? 'skipped' : e.st,
+      pl: e.pl, pn: partNo(e.pl) || e.pn })) });
   while(games.length > GAMES_MAX || !LS.set('games', games)){ games.pop(); if(!games.length) break; }
 }
 const when = ts => new Date(ts).toLocaleString('en-GB', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
@@ -3742,7 +3969,7 @@ function renderPlayed(){
   const keep = $('#gameSel').value;
   const cur = (RUN && RUN.log) ? RUN.log.length : 0;
   const memN = Object.values(MEM).filter(e => e.p > 0).length;
-  const opts = '<option value="">This game' + (PL ? ' · ' + escH(PL.name) : '') + ' (' + cur + ')</option>' +
+  const opts = '<option value="">This game' + (PARTS.length === 1 ? ' · ' + escH(PARTS[0].name) : PARTS.length ? ' · ' + PARTS.length + ' playlists' : '') + ' (' + cur + ')</option>' +
     '<option value="__mem">All songs ever played, every playlist (' + memN + ')</option>' +
     games.map(g => '<option value="' + g.id + '">' + escH(when(g.start)) + ' · ' + escH(g.pl) + ' (' + g.log.length + ')</option>').join('');
   if($('#gameSel').innerHTML !== opts){ $('#gameSel').innerHTML = opts; $('#gameSel').value = (keep === '__mem' || games.some(g => g.id === keep)) ? keep : ''; }
@@ -3755,32 +3982,53 @@ function renderPlayed(){
     ? v.log.length + ' song' + (v.log.length === 1 ? '' : 's') + ' · ' + rev + ' revealed · ' + sk + ' skipped' + (v.start ? ' · started ' + when(v.start) : '')
     : (v.archived ? 'Empty game.' : 'No songs played in this game yet. Each song you play is added here with its year.');
   $('#delGameBtn').style.display = v.archived && !v.mem ? '' : 'none';
+  // number → playlist legend
+  let legend = [];
+  if(!v.archived) legend = PARTS.map((p, i) => [i + 1, p.name]);
+  else if(v.g && v.g.pls) legend = v.g.pls.map((p, i) => [i + 1, p.name]);
+  const usedNos = new Set(v.log.map(e => plNo(e, v)).filter(Boolean));
+  $('#plLegend').innerHTML = !v.mem && usedNos.size && legend.length > 1
+    ? legend.filter(([n]) => usedNos.has(n) || !v.archived).map(([n, name]) => '<span class="pb">' + n + '</span> ' + escH(name)).join(' &nbsp; ') : '';
+  const badge = e => { const n = plNo(e, v); if(!n || v.mem) return ''; const gone = !v.archived && e.pl && !partNo(e.pl);
+    return '<span class="pb' + (gone ? ' gone' : '') + '" title="' + escH(gone ? 'Playlist no longer in this game' : 'Playlist ' + n) + '">' + n + '</span>'; };
   $('#copyPlayedBtn').disabled = $('#csvPlayedBtn').disabled = !v.log.length;
   $('#playedList').innerHTML = v.log.map((e, i) => ({ e, n: i + 1 })).reverse().map(({ e, n }) => {
     if(e.id === hiddenId) return '<div class="pr hidden cur" data-cur="1"><span class="pn">' + n + '</span><span class="py">?</span><div class="pt"><b>Playing now</b><small>Tap to hear it again from the start</small></div><span class="tag now">▶</span></div>';
     const y = v.archived ? e.y : (yearFor(e.id) || e.y);
     const col = y ? BK[decade(y)].color : '#8B8497';
     if(!v.archived && RUN && e.id === RUN.cur && RUN.phase === 'revealed')
-      return '<div class="pr cur" data-cur="1"><span class="pn">' + n + '</span><span class="py" style="background:' + col + '">' + (y || '…') + '</span>' +
+      return '<div class="pr cur" data-cur="1"><span class="pn">' + n + '</span><span class="py" style="background:' + col + '">' + (y || '…') + '</span>' + badge(e) +
         '<div class="pt"><b>' + escH(e.t) + '</b><small>' + escH(e.a) + ' · tap to go back to it</small></div><span class="tag now">now</span></div>';
     return '<div class="pr' + (e.st === 'skipped' ? ' skipped' : '') + '"><span class="pn">' + n + '</span>' +
-      '<span class="py" style="background:' + col + '">' + (y || '…') + '</span>' +
+      '<span class="py" style="background:' + col + '">' + (y || '…') + '</span>' + badge(e) +
       '<a class="pt" href="https://open.spotify.com/track/' + escH(e.id) + '" target="_blank" rel="noopener"><b>' + escH(e.t) + '</b><small>' + escH(e.a) + (e.p > 1 ? ' · played ' + e.p + '×' : '') + '</small></a>' +
       (e.st === 'skipped' ? '<span class="tag">skipped</span>' : '') + '</div>';
   }).join('') + (!v.archived && RUN && RUN.cur && v.log.length > 1
     ? '<p class="muted" style="font-size:12px;margin-top:10px">Tapping an earlier song opens it in Spotify, which stops the game song. Come back and tap the highlighted song to return to it.</p>' : '');
   $('#playedList').querySelectorAll('[data-cur]').forEach(el => el.onclick = backToGameSong);
 }
+// Playlist number of a played song: its current number in this game, or the number it had in an older game.
+function plNo(e, v){
+  if(!e || v.mem) return 0;
+  if(!v.archived) return partNo(e.pl) || e.pn || 0;
+  return e.pn || 0;
+}
+function plNameOf(e, v){
+  if(!v.archived) return partName(e.pl) || '';
+  const p = v.g && v.g.pls && v.g.pls[(e.pn || 0) - 1];
+  return p ? p.name : '';
+}
 function playedRows(){
   const v = playedView();
   const hiddenId = !v.archived && RUN && RUN.phase === 'playing' ? RUN.cur : null;
-  return { v, rows: v.log.map((e, i) => ({ n: i + 1, y: (v.archived ? e.y : (yearFor(e.id) || e.y)) || '', t: e.t, a: e.a, st: e.st, id: e.id }))
+  return { v, rows: v.log.map((e, i) => ({ n: i + 1, y: (v.archived ? e.y : (yearFor(e.id) || e.y)) || '', t: e.t, a: e.a, st: e.st, id: e.id,
+      pn: plNo(e, v), pln: plNameOf(e, v) }))
     .filter(r => r.id !== hiddenId) };
 }
 async function copyPlayed(){
   const { v, rows } = playedRows();
   const text = v.name + (v.start ? ' (' + when(v.start) + ')' : '') + '\n' +
-    rows.map(r => r.n + '. ' + (r.y || '????') + ' – ' + r.t + ' – ' + r.a + (r.st === 'skipped' ? ' (skipped)' : '')).join('\n');
+    rows.map(r => r.n + '. ' + (r.y || '????') + ' – ' + r.t + ' – ' + r.a + (r.pn ? ' [' + r.pn + ']' : '') + (r.st === 'skipped' ? ' (skipped)' : '')).join('\n');
   try{ await navigator.clipboard.writeText(text); $('#playedMsg').textContent = 'Copied ' + rows.length + ' songs. Paste them into a note or a message.'; }
   catch{
     const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
@@ -3792,66 +4040,23 @@ function downloadPlayed(){
   if($('#gameSel').value === '__mem') return exportMemory();
   const { v, rows } = playedRows();
   const cell = x => { const s = String(x == null ? '' : x); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const out = [['No','Year','Title','Artist','Status','Spotify link']].concat(rows.map(r => [r.n, r.y, r.t, r.a, r.st, 'https://open.spotify.com/track/' + r.id]));
+  const out = [['No','Year','Title','Artist','Playlist no.','Playlist','Status','Spotify link']].concat(rows.map(r => [r.n, r.y, r.t, r.a, r.pn || '', r.pln || '', r.st, 'https://open.spotify.com/track/' + r.id]));
   saveFile(toCSV(out), ((v.name || 'game') + ' ' + (v.start ? new Date(v.start).toISOString().slice(0, 10) : '')).replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 70) + ' played.csv');
 }
 
 /* ============================== playlist actions ============================== */
-async function loadPlaylist(id, forceReload){
-  let pl = !forceReload && LS.get('pl_' + id, null);
-  const msg = (h, c) => { deckMsg(h, c); $('#idleErr').innerHTML = c === 'err' ? h : ''; };
-  if(!pl){
-    $('#loadBtn').disabled = $('#loadBtn2').disabled = true;
-    msg('Loading playlist…');
-    try{ pl = await fetchPlaylist(id, (n, total) => msg('Loading songs: ' + fmt(n) + (total ? ' / ' + fmt(total) : '') + '…')); }
-    catch(e){
-      $('#loadBtn').disabled = $('#loadBtn2').disabled = false;
-      if(e instanceof AuthError){ overlay('ovLogin'); return; }
-      if(e.status === 404) msg('Playlist not found. It must be public (or yours). Playlists made by Spotify itself, such as "All Out 80s", can\'t be read. Copy their songs into a playlist of your own.', 'err');
-      else if(e.status === 403) msg('Spotify refused (403). Is your account added under User Management in the developer dashboard? If you used an older version of this app, log out in Settings and log in again.', 'err');
-      else msg('Couldn\'t load the playlist: ' + escH(e.message), 'err');
-      return;
-    }
-    $('#loadBtn').disabled = $('#loadBtn2').disabled = false;
-    if(!pl.tracks.length){ msg('This playlist has no playable songs.', 'err'); return; }
-    if(!LS.set('pl_' + id, pl)){
-      LS.get('recent', []).filter(r => r.id !== id).forEach(r => { LS.del('pl_' + r.id); });
-      LS.set('pl_' + id, pl);
-    }
-    msg('Loaded ' + fmt(pl.tracks.length) + ' songs.', 'ok');
-  }
-  const switching = !PL || PL.id !== id;
-  PL = pl;
-  if(switching || !RUN) RUN = LS.get('run_' + id, null) || freshRun();
-  ensureLog();
-  resolveMemory();
-  for(const t of PL.tracks) if(OV[t.id]){ memSetYear(t, OV[t.id], 'you'); delete OV[t.id]; LS.del('ov_' + t.id); }
-  const ids = new Set(PL.tracks.map(t => t.id));
-  RUN.used = RUN.used.filter(x => ids.has(x));
-  if(RUN.cur && !ids.has(RUN.cur)){ RUN.cur = null; RUN.curB = null; RUN.phase = 'idle'; }
-  if(RUN.phase === 'playing' || RUN.phase === 'revealed'){ deviceId = null; }
-  saveRun();
-  LS.set('current', id);
-  const rec = LS.get('recent', []).filter(r => r.id !== id);
-  rec.unshift({ id, name: PL.name, n: PL.tracks.length });
-  rec.slice(8).forEach(r => { LS.del('pl_' + r.id); });      // only the cached track list goes; the game and the memory stay
-  LS.set('recent', rec.slice(0, 8));
-  renderPlay(); renderDeck();
-  if(RUN.phase === 'playing') setPaused(true);
-  if(RUN.phase === 'revealed' && !YEARS[RUN.cur]) reveal();
-}
 function downloadCSV(){
   const used = new Set(RUN.used);
   const cell = v => { const s = String(v == null ? '' : v); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const rows = [['Title','Artists','Album','Album type','Spotify release date','Album year','Same recording, earliest','Same song, earliest','Year used','Status','Decade','Your correction','In this game','Spotify link']];
+  const rows = [['Title','Artists','Playlist no.','Album','Album type','Spotify release date','Album year','Same recording, earliest','Same song, earliest','Year used','Status','Decade','Your correction','In this game','Spotify link']];
   for(const t of PL.tracks){
     const r = YEARS[t.id], b = bucketOf(t);
     const status = (OV[t.id] || memY(t.id)) ? 'your year' : r ? (r.c === 'ok' ? 'ok' : 'worth a check') : (isCompilation(t) ? 'compilation, not checked yet' : 'Spotify date, not checked yet');
-    rows.push([t.t, t.a.join(', '), t.al, t.at || '', t.d || '', spotifyYear(t.d) || '', r && r.i ? r.i.y : '', r && r.s ? r.s.y : '',
+    rows.push([t.t, t.a.join(', '), (t.src || []).map(partNo).filter(Boolean).join(', '), t.al, t.at || '', t.d || '', spotifyYear(t.d) || '', r && r.i ? r.i.y : '', r && r.s ? r.s.y : '',
       yearFor(t.id) || '', status, BK[b.b].label, OV[t.id] || memY(t.id) || '',
       t.id === RUN.cur ? 'now playing' : used.has(t.id) ? 'used' : 'available', 'https://open.spotify.com/track/' + t.id]);
   }
-  saveFile(toCSV(rows), (PL.name || 'playlist').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) + ' years.csv');
+  saveFile(toCSV(rows), (PARTS.length === 1 ? PARTS[0].name : 'Hidden Track ' + PARTS.length + ' playlists').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) + ' years.csv');
 }
 
 /* ============================== settings ============================== */
@@ -3885,13 +4090,13 @@ function wire(){
   const go = inp => {
     const id = parsePlaylistId($(inp).value);
     if(!id){ deckMsg('That isn\'t a Spotify playlist link.', 'err'); $('#idleErr').textContent = 'That isn\'t a Spotify playlist link.'; return; }
-    $(inp).value = ''; loadPlaylist(id, true);
+    $(inp).value = ''; addPlaylist(id);
   };
   $('#loadBtn').onclick = () => go('#plInput');
   $('#loadBtn2').onclick = () => go('#plInput2');
   $('#plInput').onkeydown = e => { if(e.key === 'Enter') go('#plInput'); };
   $('#plInput2').onkeydown = e => { if(e.key === 'Enter') go('#plInput2'); };
-  $('#recent').onchange = e => { if(e.target.value) loadPlaylist(e.target.value, false); e.target.value = ''; };
+  $('#recent').onchange = e => { const id = e.target.value; e.target.value = ''; if(id) addPlaylist(id, null, true); };
   $('#startBtn').onclick = () => { $('#idleErr').textContent = ''; nextSong(); };
   $('#revealBtn').onclick = reveal;
   $('#nextBtn').onclick = nextSong;
@@ -3909,7 +4114,8 @@ function wire(){
     }else if(e.code === 'Space' && RUN.phase !== 'idle'){ e.preventDefault(); blur(); togglePause(); }
   });
   $('#newRunBtn').onclick = () => {
-    if(!confirm('Start a new game? ' + (skipPlayed() ? 'Songs already played stay out of the deck (you can change that under Memory).' : 'All ' + fmt(PL.tracks.length) + ' songs go back into the deck.') + ' This game\'s song list is kept under Played.')) return;
+    if(!PL) return;
+    if(!confirm('Start a new game with the same playlists? ' + (skipPlayed() ? 'Songs already played stay out of the deck (you can change that under Memory).' : 'All ' + fmt(PL.tracks.length) + ' songs go back into the deck.') + ' This game\'s song list is kept under Played.')) return;
     ensureLog(); archiveGame();
     const en = RUN.enabled; RUN = freshRun(); RUN.enabled = en; saveRun();
     $('#gameSel').value = '';
@@ -3963,9 +4169,7 @@ async function boot(){
   if(!LS.get('tok', null)){ overlay('ovLogin'); return; }
   overlay(null);
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch{}   // ask the browser not to clear the app's data
-  const cur = LS.get('current', null);
-  if(cur && LS.get('pl_' + cur, null)) loadPlaylist(cur, false);
-  else { renderPlay(); renderDeck(); }
+  await loadGame();
 }
 if(typeof window !== 'undefined' && !window.__TEST__){ loadCaches(); loadMem(); migrateToMemory(); wire(); boot(); }
 </script>
