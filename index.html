@@ -32,7 +32,7 @@
   .btn.small{padding:10px 14px;font-size:15px;border-radius:12px}
   .btn.inline{width:auto}
   .btn[disabled]{opacity:.45}
-  input[type=text]{width:100%;padding:13px 14px;border-radius:12px;border:2px solid var(--line);background:var(--bg2);color:var(--text);font-size:16px}
+  input[type=text],input[type=password]{width:100%;padding:13px 14px;border-radius:12px;border:2px solid var(--line);background:var(--bg2);color:var(--text);font-size:16px}
   select{padding:10px;border-radius:12px;border:2px solid var(--line);background:var(--bg2);color:var(--text);font-size:15px;width:100%}
   code{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:var(--bg2);padding:7px 9px;border-radius:8px;color:var(--cyan);word-break:break-all;display:block}
   .muted{color:var(--muted)} .err{color:var(--red)} .ok{color:var(--green)}
@@ -243,8 +243,8 @@
       <div class="stage still" style="width:170px;height:170px"><div class="vinyl"></div><div class="label">?</div></div>
       <div id="idleNoPl" style="width:100%;max-width:400px">
         <h2 style="margin:6px 0">Load a playlist</h2>
-        <p class="muted">Paste a Spotify playlist link. In Spotify: playlist → ⋯ → Share → Copy link.</p>
-        <input id="plInput2" type="text" placeholder="https://open.spotify.com/playlist/…" autocapitalize="off" spellcheck="false">
+        <p class="muted">Paste a Spotify or YouTube playlist link. In Spotify: playlist → ⋯ → Share → Copy link. YouTube songs are played from Spotify too.</p>
+        <input id="plInput2" type="text" placeholder="Spotify or YouTube playlist link" autocapitalize="off" spellcheck="false">
         <button class="btn" id="loadBtn2">Load playlist</button>
       </div>
       <div id="idlePl" style="width:100%;max-width:400px">
@@ -290,7 +290,7 @@
       <div class="plmgr-head"><h3>Playlists in this game</h3><span class="muted" id="plCount"></span></div>
       <div id="plList"></div>
       <div class="loadrow" id="addRow" style="margin-top:10px">
-        <input id="plInput" type="text" placeholder="Paste a Spotify playlist link" autocapitalize="off" spellcheck="false">
+        <input id="plInput" type="text" placeholder="Paste a Spotify or YouTube playlist link" autocapitalize="off" spellcheck="false">
         <button class="btn small" id="loadBtn">Add</button>
       </div>
       <div style="margin-top:8px" id="recentRow"><select id="recent"><option value="">Add a recent playlist…</option></select></div>
@@ -371,6 +371,18 @@
   <p class="err" id="loginErr"></p>
   <p><a href="#" id="loginToSetup" class="muted">Change Client ID</a></p>
 </div></div>
+<!-- YouTube key -->
+<div class="overlay" id="ovYT"><div class="dialog">
+  <h2>YouTube playlists</h2>
+  <p class="muted">Reading a YouTube playlist needs a free <b>API key</b> from Google. One-time setup:</p>
+  <p class="muted">1. Sign in to the <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud console</a>, create a project if asked, and press <b>Enable</b> for "YouTube Data API v3".<br>
+    2. Open <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credentials</a> → Create credentials → API key. Restrict it to the YouTube Data API v3.<br>
+    3. Paste it here. It is stored only in this browser.</p>
+  <input id="ytKey" type="password" placeholder="YouTube API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button class="btn" id="saveYtKey">Save</button>
+  <button class="btn ghost small" id="cancelYtKey">Cancel</button>
+  <p class="err" id="ytErr"></p>
+</div></div>
 <!-- settings -->
 <div class="overlay" id="ovSettings"><div class="dialog">
   <h2>Settings</h2>
@@ -390,6 +402,7 @@
     <h3>Account</h3>
     <button class="btn ghost small" id="logoutBtn">Log out of Spotify</button>
     <button class="btn ghost small" id="resetClientBtn">Change Client ID</button>
+    <button class="btn ghost small" id="ytKeyBtn">YouTube API key</button>
     <button class="btn ghost small" id="clearCacheBtn">Forget all checked years</button>
     <p class="muted" style="font-size:13px">Redirect URI for the dashboard:</p>
     <code id="redirectShow2"></code>
@@ -2775,8 +2788,10 @@ async function token(force){
   }
   return refreshing;
 }
+let apiHold = 0;      // after a "too many requests" answer, all calls wait until this time
 async function api(path, opts = {}, attempt = 0){
   const tk = await token();
+  while(apiHold > Date.now()) await sleep(apiHold - Date.now());
   const r = await fetch(path.startsWith('http') ? path : API + path, { method: opts.method || 'GET',
     headers: Object.assign({ Authorization: 'Bearer ' + tk }, opts.body ? {'Content-Type':'application/json'} : {}),
     body: opts.body ? JSON.stringify(opts.body) : undefined });
@@ -2785,12 +2800,15 @@ async function api(path, opts = {}, attempt = 0){
     const body = await r.clone().json().catch(() => null);
     if(body && body.error && body.error.reason === 'QUOTA_EXCEEDED'){ const e = new Error('Spotify usage limit reached'); e.status = 429; e.reason = 'QUOTA_EXCEEDED'; throw e; }
     const wait = (parseInt((r.headers && r.headers.get('Retry-After')) || '2', 10) + 1) * 1000;
-    await sleep(wait); return api(path, opts, attempt + 1);
+    if(wait > 60000){ const e = new Error('Spotify usage limit reached'); e.status = 429; throw e; }   // blocked for a long time: say so instead of hanging
+    apiHold = Math.max(apiHold, Date.now() + wait); return api(path, opts, attempt + 1);
   }
   const text = await r.text();
   let j = null; try{ j = text ? JSON.parse(text) : null; }catch{}
+  // "from_token" is no longer documented: if a request with it is refused, try without (Spotify then uses the account's country)
+  if(r.status === 403 && /[?&]market=from_token/.test(path)) return api(path.replace(/([?&])market=from_token&?/, '$1').replace(/[?&]$/, ''), opts, attempt);
   if(!r.ok){
-    const e = new Error((j && j.error && j.error.message) || ('HTTP ' + r.status));
+    const e = new Error((j && j.error && j.error.message) || (!j && text && !/^\s*</.test(text) && text.trim().slice(0, 300)) || ('HTTP ' + r.status));   // some refusals are plain text
     e.status = r.status; e.reason = j && j.error && j.error.reason; throw e;
   }
   return j;
@@ -2804,9 +2822,15 @@ function parsePlaylistId(text){
   m = text.match(/open\.spotify\.com\/(?:[a-z]{2,5}(?:-[a-z]{2,4})?\/)?(?:embed\/)?playlist\/([A-Za-z0-9]{22})/i);
   if(m) return m[1];
   if(/^[A-Za-z0-9]{22}$/.test(text)) return text;
+  m = /^(?:https?:\/\/)?(?:(?:www|m|music)\.)?(?:youtube\.com|youtu\.be)\//i.test(text) && text.match(/[?&]list=([\w-]+)/);
+  if(m) return 'yt_' + m[1];
   return null;
 }
+const toTrack = t => ({ id: t.id, t: t.name, a: (t.artists || []).map(x => x.name),
+  al: t.album && t.album.name, at: t.album && t.album.album_type, d: t.album && t.album.release_date,
+  isrc: (t.external_ids && t.external_ids.isrc) || null });
 async function fetchPlaylist(id, onProgress){
+  if(isYT(id)) return fetchYouTubePlaylist(id, onProgress);
   let meta = null;
   try{ meta = await api('/playlists/' + id + '?fields=name,owner(display_name)'); }
   catch(e){ if(e instanceof AuthError || e.status === 404 || e.status === 403) throw e; }
@@ -2814,7 +2838,9 @@ async function fetchPlaylist(id, onProgress){
   const skipped = { local:0, unavailable:0, duplicates:0, other:0 };
   let url = '/playlists/' + id + '/items?limit=100&offset=0&market=from_token&additional_types=track', total = 0;
   while(url){
-    const p = await api(url);
+    let p;
+    try{ p = await api(url); }
+    catch(e){ if(e.status === 403 && meta) e.songsRefused = true; throw e; }   // name readable, songs not: usually someone else's playlist
     total = p.total || total;
     for(const e of (p.items || [])){
       const t = e.item || e.track;
@@ -2824,9 +2850,7 @@ async function fetchPlaylist(id, onProgress){
       if(t.is_playable === false){ skipped.unavailable++; continue; }
       if(seen.has(t.id)){ skipped.duplicates++; continue; }
       seen.add(t.id);
-      tracks.push({ id: t.id, t: t.name, a: (t.artists || []).map(x => x.name),
-        al: t.album && t.album.name, at: t.album && t.album.album_type, d: t.album && t.album.release_date,
-        isrc: (t.external_ids && t.external_ids.isrc) || null });
+      tracks.push(toTrack(t));
     }
     if(onProgress) onProgress(tracks.length, total);
     if(tracks.length >= MAX_TRACKS) break;
@@ -2965,6 +2989,143 @@ async function spotifyCheck(t){
   else if(y < A){ c = 'ok'; why = 'Released on Spotify in ' + y + ', a year before the album in your playlist (probably as a single).'; }
   else { c = 'ok'; why = failed ? 'Spotify release date (the extra check couldn\'t run).' : 'Spotify release date. No earlier release found on Spotify.'; }
   return { y, c, why, a: A, ad: t.d || '', i: I, s: S, failed: failed || undefined, quota: quota || undefined, ts: Date.now() };
+}
+
+/* ============================== YouTube playlists ============================== */
+// The list comes from the YouTube Data API; each video is then matched to a Spotify track, which is what the game plays.
+// Playlist ids from YouTube carry a "yt_" prefix so they can't be mixed up with Spotify ones.
+const YT_API = 'https://www.googleapis.com/youtube/v3';
+const YT_PARALLEL = 8;      // songs looked up on Spotify at the same time
+const isYT = id => String(id).startsWith('yt_');
+class YTError extends Error { constructor(msg, needKey){ super(msg); this.needKey = !!needKey; } }
+async function ytGet(path, params){
+  const key = LS.get('yt_key', '');
+  if(!key) throw new YTError('YouTube playlists need a free YouTube API key.', true);
+  const r = await fetch(YT_API + path + '?' + new URLSearchParams(params), { headers: { 'X-Goog-Api-Key': key } });
+  const j = await r.json().catch(() => ({}));
+  if(r.ok) return j;
+  const err = j.error || {}, why = (err.errors || []).concat(err.details || []).map(x => x.reason).join(' ');
+  if(/API_KEY_INVALID|keyInvalid/.test(why)) throw new YTError('YouTube says this API key isn\'t valid.', true);
+  if(/SERVICE_DISABLED|accessNotConfigured/.test(why)) throw new YTError('The "YouTube Data API v3" isn\'t enabled for this key\'s Google Cloud project.', true);
+  if(/API_KEY_\w+_BLOCKED/.test(why)) throw new YTError('This API key\'s restrictions don\'t allow this page or the YouTube Data API.', true);
+  if(/quotaExceeded|rateLimitExceeded|RATE_LIMIT/i.test(why)) throw new YTError('YouTube\'s daily limit for your API key was reached. Try again tomorrow.');
+  if(r.status === 404 || r.status === 403) throw new YTError('YouTube playlist not found. It must be public or unlisted, not private.');
+  throw new YTError('Couldn\'t load the YouTube playlist: ' + (err.message || 'HTTP ' + r.status));
+}
+const YT_NOISE = 'official|video|videoclip|audio|lyrics?|visuali[sz]er|hd|hq|4k|m/?v|clip|explicit|teledysk|remaster(?:ed)?';
+const stripFeat = s => s.replace(/\s+(?:feat\.?|ft\.?|featuring)\s.*$/i, '').trim();
+// Possible readings of a video as { a: artist, t: title }, most likely first.
+function ytGuesses(v){
+  // label uploads: "Provided to YouTube by … / Title · Artist · Artist / Album"
+  const m = v.desc.match(/^Provided to YouTube by [^\n]*\n\s*\n([^\n]+)/);
+  const parts = m ? m[1].split(' · ') : [];
+  if(parts.length > 1) return [{ a: parts[1].trim(), t: parts[0].trim() }];
+  const topic = / - Topic$/.test(v.ch);
+  const channel = v.ch.replace(/ - Topic$/, '').replace(/\s*(?:VEVO|Official(?: Channel)?)$/i, '').trim();
+  if(topic) return [{ a: channel, t: v.title }];
+  let s = v.title.replace(new RegExp('\\s*[\\(\\[【][^\\)\\]】]*\\b(?:' + YT_NOISE + ')\\b[^\\)\\]】]*[\\)\\]】]', 'ig'), '');
+  s = s.replace(/\s+[|｜]\s.*$/, '').replace(/\s+[-–—]?\s*(?:official\s+(?:(?:music|lyrics?|hd|4k)\s+)*(?:video|audio)|music video|lyrics|lyric video|M\/?V|HD|HQ|4K)\s*$/i, '').trim();
+  const out = [], d = s.match(/^(.+?)(?:\s+-\s*|-\s+|\s*[–—]\s*)(.+)$/), q = s.match(/^(.+?)\s+["“”'‘](.+?)["“”'’]/);
+  const unquote = x => x.replace(/^["“”]+|["“”]+$/g, '').trim();
+  if(d){
+    const l = unquote(d[1]), r = unquote(d[2]);
+    out.push({ a: stripFeat(l), t: stripFeat(r) }, { a: stripFeat(r), t: stripFeat(l) });
+  }else if(q) out.push({ a: q[1], t: q[2] });
+  out.push({ a: channel, t: stripFeat(unquote(s)) });
+  return out.filter(g => g.a && g.t);
+}
+// How well a Spotify search result fits one reading of the video (0 = a different song).
+function ytScore(x, g, raw){
+  const key = (s, f) => f(s) || String(s || '').toLowerCase().trim();   // norm() empties non-Latin text
+  const names = [g.a].concat(g.a.split(/\s*(?:,|&|\+|\sx\s|\sand\s|\svs\.?\s)\s*/i)).filter(Boolean).map(n => key(n, normArtist));
+  const squash = s => s.replace(/ /g, '');
+  let as = 0;
+  for(const a of x.artists || []){
+    const k = key(a.name, normArtist);
+    for(const n of names) as = Math.max(as, squash(k) === squash(n) ? 1 : artistMatch(k, n));
+  }
+  const tx = key(cleanTitle(x.name), norm), tg = key(cleanTitle(g.t), norm), cx = coreTitle(x.name);
+  const nums = s => (s.match(/\d+/g) || []).join(' ');
+  let ts = nums(tx) === nums(tg) ? sim(tx, tg) : 0;
+  if(ts < 0.95 && cx && cx === coreTitle(g.t)) ts = 0.95;
+  if(as < 0.8 || ts < (tg.length <= 6 ? 0.95 : 0.85)) return 0;
+  let s = as + ts;
+  if(!VERSION_WORDS.test(raw) && VERSION_WORDS.test(x.name + ' ' + ((x.album && x.album.name) || ''))) s -= 0.5;
+  if(x.album && x.album.album_type === 'compilation') s -= 0.05;
+  return s;
+}
+async function ytMatch(v){
+  const guesses = ytGuesses(v); if(!guesses.length) return null;
+  const g = guesses[0], f = s => s.replace(/[:"]/g, ' ');
+  for(const q of [f(g.a) + ' ' + f(cleanTitle(g.t)), 'track:' + f(cleanTitle(g.t)) + ' artist:' + f(g.a)]){
+    let best = null, bestS = 0;
+    for(const x of await searchTracks(q)){
+      if(!x.id || x.is_playable === false) continue;
+      const s = Math.max(...guesses.map(gg => ytScore(x, gg, v.title)));
+      if(s > bestS){ best = x; bestS = s; }
+    }
+    if(best) return toTrack(best);
+  }
+  return null;
+}
+async function fetchYouTubePlaylist(id, onProgress){
+  const list = id.slice(3);
+  if(/^(WL|LL|HL)$/.test(list) || /^RD(?!CLAK)/.test(list)) throw new YTError('YouTube doesn\'t share mixes, Watch later or Liked videos. Save the songs to a public or unlisted playlist and use that link.');
+  const meta = ((await ytGet('/playlists', { part:'snippet', id: list })).items || [])[0];
+  const videos = [], seenV = new Set();
+  const skipped = { duplicates:0, deleted:0, unmatched:0 };
+  let page = '';
+  do{
+    const j = await ytGet('/playlistItems', Object.assign({ part:'snippet', maxResults: 50, playlistId: list }, page ? { pageToken: page } : {}));
+    for(const it of j.items || []){
+      const s = it.snippet || {}, vid = s.resourceId && s.resourceId.videoId;
+      if(!vid || !s.videoOwnerChannelTitle){ skipped.deleted++; continue; }
+      if(seenV.has(vid)){ skipped.duplicates++; continue; }
+      seenV.add(vid);
+      videos.push({ id: vid, title: s.title || '', ch: s.videoOwnerChannelTitle, desc: s.description || '' });
+    }
+    page = j.nextPageToken;
+  }while(page && videos.length < MAX_TRACKS);
+  // several videos are matched at once; results keep the playlist's order
+  const found = new Array(videos.length).fill(undefined);      // track, null = no match, undefined = not reached
+  let next = 0, done = 0, stop = null;
+  const worker = async () => {
+    while(!stop && next < videos.length){
+      const i = next++, v = videos[i];
+      try{
+        let t = await IDB.get('ytm_' + v.id).catch(() => null);      // matched before
+        if(!t){
+          t = await ytMatch(v);
+          if(t) await IDB.set('ytm_' + v.id, t).catch(() => {});
+        }
+        found[i] = t || null; done++;
+        if(onProgress && !stop) onProgress(done, videos.length);
+      }catch(e){ stop = stop || e; }
+    }
+  };
+  if(onProgress) onProgress(0, videos.length);
+  await Promise.all(Array.from({ length: YT_PARALLEL }, worker));
+  if(stop && !(stop.status === 429 && found.some(Boolean))) throw stop;      // at Spotify's limit: play with what we have
+  const tracks = [], seen = new Set(), missed = [];
+  let left = 0;
+  found.forEach((t, i) => {
+    if(t === undefined) left++;
+    else if(!t){ missed.push(videos[i].title); skipped.unmatched++; }
+    else if(seen.has(t.id)) skipped.duplicates++;
+    else { seen.add(t.id); tracks.push(t); }
+  });
+  return { id, name: (meta && meta.snippet.title) || 'YouTube playlist', owner: meta && meta.snippet.channelTitle, source: 'youtube',
+    tracks, skipped, missed, left, total: videos.length, loadedAt: Date.now() };
+}
+function ytNote(pl){
+  return (pl.left ? '<br><span class="err">Spotify\'s usage limit stopped the matching with ' + fmt(pl.left) + ' videos to go. Paste the same link again later to continue.</span>' : '') +
+    (pl.missed && pl.missed.length ? '<details class="muted"><summary>' + fmt(pl.missed.length) + ' videos had no clear match on Spotify and were left out</summary>' + pl.missed.map(escH).join('<br>') + '</details>' : '');
+}
+let ytPending = null;      // what to do once a key is saved
+function askYTKey(err, then){
+  ytPending = then || null;
+  $('#ytKey').value = LS.get('yt_key', ''); $('#ytErr').textContent = err || '';
+  overlay('ovYT');
 }
 
 /* ============================== deck state ============================== */
@@ -3722,7 +3883,7 @@ function renderDeck(){
   const sk = {}, pl = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   PARTS.forEach(p => Object.entries(p.skipped || {}).forEach(([k, v]) => { sk[k] = (sk[k] || 0) + v; }));
   const shared = PARTS.reduce((n, p) => n + p.tracks.length, 0) - PL.tracks.length;
-  const skippedTxt = [sk.duplicates && pl(sk.duplicates, 'duplicate'), sk.local && pl(sk.local, 'local file'), sk.unavailable && sk.unavailable + ' not playable in your country', sk.other && sk.other + ' podcast/other'].filter(Boolean).join(', ');
+  const skippedTxt = [sk.duplicates && pl(sk.duplicates, 'duplicate'), sk.local && pl(sk.local, 'local file'), sk.unavailable && sk.unavailable + ' not playable in your country', sk.deleted && pl(sk.deleted, 'deleted or private video'), sk.unmatched && sk.unmatched + ' not found on Spotify', sk.other && sk.other + ' podcast/other'].filter(Boolean).join(', ');
   $('#plOwner').textContent = (PARTS.length === 1 && PARTS[0].owner ? 'by ' + PARTS[0].owner + ' · ' : '') + fmt(PL.tracks.length) + ' playable songs' +
     (shared > 0 ? ' (' + pl(shared, 'song') + ' appear in more than one playlist and count once)' : '') + (skippedTxt ? ' · left out: ' + skippedTxt : '');
   const c = counts();
@@ -3768,7 +3929,7 @@ function renderPlaylists(){
   box.innerHTML = PARTS.map((p, i) => {
     const left = (p.list || []).filter(t => elig.has(t.id)).length;
     return '<div class="plrow"><span class="plno">' + (i + 1) + '</span>' +
-      '<div class="plinfo"><b>' + escH(p.name) + '</b><small>' + fmt(p.tracks.length) + ' songs · ' + fmt(left) + ' left' + (p.owner ? ' · ' + escH(p.owner) : '') + '</small></div>' +
+      '<div class="plinfo"><b>' + escH(p.name) + '</b><small>' + fmt(p.tracks.length) + ' songs · ' + fmt(left) + ' left' + (isYT(p.id) ? ' · YouTube' : '') + (p.owner ? ' · ' + escH(p.owner) : '') + '</small></div>' +
       '<div class="plbtns">' +
         '<button data-act="up" data-i="' + i + '" title="Move up" aria-label="Move up"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
         '<button data-act="down" data-i="' + i + '" title="Move down" aria-label="Move down"' + (i === PARTS.length - 1 ? ' disabled' : '') + '>↓</button>' +
@@ -3788,14 +3949,14 @@ function renderPlaylists(){
     else if(act === 'swap'){ REPLACING = REPLACING === i ? -1 : i; renderPlaylists(); const inp = $('#replInput'); if(inp) inp.focus(); }
   });
   if(REPLACING >= 0 && $('#replGo')){
-    const goRepl = () => { const id = parsePlaylistId($('#replInput').value); if(!id){ deckMsg('That isn\'t a Spotify playlist link.', 'err'); return; } addPlaylist(id, REPLACING); };
+    const goRepl = () => { const id = parsePlaylistId($('#replInput').value); if(!id){ deckMsg('That isn\'t a Spotify or YouTube playlist link.', 'err'); return; } addPlaylist(id, REPLACING); };
     $('#replGo').onclick = goRepl;
     $('#replInput').onkeydown = e => { if(e.key === 'Enter') goRepl(); };
     $('#replCancel').onclick = () => { REPLACING = -1; renderPlaylists(); };
     if($('#replRecent')) $('#replRecent').onchange = e => { if(e.target.value) addPlaylist(e.target.value, REPLACING, true); };
   }
   $('#addRow').style.display = SLOTS.length >= MAX_PL ? 'none' : '';
-  $('#plInput').placeholder = SLOTS.length ? 'Paste a link to add playlist ' + (SLOTS.length + 1) : 'Paste a Spotify playlist link';
+  $('#plInput').placeholder = SLOTS.length ? 'Paste a link to add playlist ' + (SLOTS.length + 1) : 'Paste a Spotify or YouTube playlist link';
 }
 
 /* ============================== playlist storage (track lists can be big, so they go to IndexedDB) ============================== */
@@ -3860,8 +4021,18 @@ function afterPlaylistsChange(){
   renderPlay(); renderDeck();
 }
 function plErrorMsg(e){
+  if(e instanceof YTError) return escH(e.message);
+  if(e.status === 429) return 'Spotify\'s usage limit was reached. Wait a while and try again.';
   if(e.status === 404) return 'Playlist not found. It must be public (or yours). Playlists made by Spotify itself, such as "All Out 80s", can\'t be read. Copy their songs into a playlist of your own.';
-  if(e.status === 403) return 'Spotify refused (403). Is your account added under User Management in the developer dashboard? If you used an older version of this app, log out in Settings and log in again.';
+  if(e.songsRefused) return 'Spotify lets this app see the playlist, but not its songs. That usually means it belongs to someone else: personal apps can only read playlists you own or collaborate on. In Spotify, copy its songs into a new playlist of your own and paste that link. (Spotify said: ' + escH(e.message) + ')';
+  if(e.status === 403){
+    const m = e.message || '';
+    const fix = /premium/i.test(m) ? 'The account that owns the developer app needs an active Spotify Premium subscription.'
+      : /regist|dashboard/i.test(m) ? 'The account you logged in with isn\'t allowed to use this developer app. Log out in Settings and log in with the account that owns it, or add this account under User Management in the developer dashboard.'
+      : /scope/i.test(m) ? 'Log out in Settings and log in again to renew the permissions.'
+      : 'Check that you logged in with the account that owns the developer app, and that it has Spotify Premium.';
+    return 'Spotify refused (403). ' + fix + '<br>Spotify said: “' + escH(m) + '”';
+  }
   return 'Couldn\'t load the playlist: ' + escH(e.message);
 }
 let plBusy = false;
@@ -3869,29 +4040,31 @@ function setLoadBusy(b){ ['#loadBtn', '#loadBtn2', '#replGo'].forEach(sel => { c
 // Adds a playlist (slot = null), replaces the one at position `slot`, or refreshes one already in the game.
 async function addPlaylist(id, slot, useCache){
   if(plBusy) return;
-  const msg = (h, c) => { deckMsg(h, c); $('#idleErr').innerHTML = c === 'err' ? h : ''; };
+  const msg = (h, c) => { deckMsg(h, c); $('#idleErr').innerHTML = c === 'err' ? h : c ? '' : '<span class="muted">' + h + '</span>'; };
   const already = SLOTS.indexOf(id);
   if(slot == null && already < 0 && SLOTS.length >= MAX_PL){ msg('This game already has ' + MAX_PL + ' playlists. Remove or replace one first.', 'err'); return; }
   if(slot != null && already >= 0 && already !== slot){ msg('That playlist is already number ' + (already + 1) + ' in this game.', 'err'); return; }
   plBusy = true; setLoadBusy(true);
   let pl = useCache ? await plGet(id) : null;
   try{
-    if(!pl){ msg('Loading playlist…'); pl = await fetchPlaylist(id, (n, total) => msg('Loading songs: ' + fmt(n) + (total ? ' / ' + fmt(total) : '') + '…')); }
+    if(!pl){ msg('Loading playlist…'); pl = await fetchPlaylist(id, (n, total) => msg((isYT(id) ? 'Finding the songs on Spotify: ' : 'Loading songs: ') + fmt(n) + (total ? ' / ' + fmt(total) : '') + '…')); }
   }catch(e){
     plBusy = false; setLoadBusy(false);
     if(e instanceof AuthError){ overlay('ovLogin'); return; }
-    msg(plErrorMsg(e), 'err'); return;
+    msg(plErrorMsg(e), 'err');
+    if(e.needKey) askYTKey(LS.get('yt_key', '') ? e.message : '', () => addPlaylist(id, slot));
+    return;
   }
   plBusy = false; setLoadBusy(false);
-  if(!pl.tracks.length){ msg('This playlist has no playable songs.', 'err'); return; }
+  if(!pl.tracks.length){ msg(isYT(id) ? 'None of the videos in this playlist could be matched to a song on Spotify.' : 'This playlist has no playable songs.', 'err'); return; }
   await plPut(pl);
   let note;
-  if(already >= 0 && (slot == null || slot === already)){ PARTS[already] = pl; note = 'Playlist ' + (already + 1) + ' updated from Spotify: ' + fmt(pl.tracks.length) + ' songs.'; }
+  if(already >= 0 && (slot == null || slot === already)){ PARTS[already] = pl; note = 'Playlist ' + (already + 1) + ' updated from ' + (isYT(id) ? 'YouTube' : 'Spotify') + ': ' + fmt(pl.tracks.length) + ' songs.'; }
   else if(slot != null){ SLOTS[slot] = id; PARTS[slot] = pl; note = 'Playlist ' + (slot + 1) + ' is now “' + escH(pl.name) + '” (' + fmt(pl.tracks.length) + ' songs).'; }
   else { SLOTS.push(id); PARTS.push(pl); note = 'Added as playlist ' + SLOTS.length + ': “' + escH(pl.name) + '” (' + fmt(pl.tracks.length) + ' songs).'; }
   REPLACING = -1;
   saveSlots(); rememberRecent(pl);
-  msg(note, 'ok');
+  msg(note + ytNote(pl), 'ok');
   afterPlaylistsChange();
 }
 function movePlaylist(i, d){
@@ -3926,7 +4099,7 @@ async function loadGame(){
   for(const id of slots.slice(0, MAX_PL)){
     let pl = await plGet(id);
     if(!pl){
-      try{ deckMsg('Loading playlist ' + (parts.length + 1) + ' from Spotify…'); pl = await fetchPlaylist(id); await plPut(pl); }
+      try{ deckMsg('Loading playlist ' + (parts.length + 1) + '…'); pl = await fetchPlaylist(id); await plPut(pl); }
       catch(e){ if(e instanceof AuthError){ overlay('ovLogin'); return; } deckMsg(plErrorMsg(e), 'err'); }
     }
     if(pl) parts.push(pl);
@@ -4089,7 +4262,7 @@ function wire(){
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
   const go = inp => {
     const id = parsePlaylistId($(inp).value);
-    if(!id){ deckMsg('That isn\'t a Spotify playlist link.', 'err'); $('#idleErr').textContent = 'That isn\'t a Spotify playlist link.'; return; }
+    if(!id){ deckMsg('That isn\'t a Spotify or YouTube playlist link.', 'err'); $('#idleErr').textContent = 'That isn\'t a Spotify or YouTube playlist link.'; return; }
     $(inp).value = ''; addPlaylist(id);
   };
   $('#loadBtn').onclick = () => go('#plInput');
@@ -4152,6 +4325,15 @@ function wire(){
   $('#optRepeat').onchange = e => LS.set('repeat', e.target.checked);
   $('#optWake').onchange = e => LS.set('wake', e.target.checked);
   $('#optQR').onchange = e => { LS.set('qr', e.target.checked); if(RUN && RUN.phase === 'revealed') renderAnswer(); };
+  $('#ytKeyBtn').onclick = () => askYTKey();
+  $('#saveYtKey').onclick = () => {
+    const v = $('#ytKey').value.trim(), then = ytPending;
+    if(v && !/^[\w-]{30,}$/.test(v)){ $('#ytErr').textContent = 'That doesn\'t look like an API key. Copy the whole key from the Credentials page.'; return; }
+    if(v) LS.set('yt_key', v); else LS.del('yt_key');
+    ytPending = null; overlay(null);
+    if(v && then) then();
+  };
+  $('#cancelYtKey').onclick = () => { ytPending = null; overlay(null); };
   $('#closeSettings').onclick = () => overlay(null);
   $('#logoutBtn').onclick = () => { LS.del('tok'); overlay('ovLogin'); };
   $('#resetClientBtn').onclick = () => { LS.del('tok'); LS.del('client_id'); $('#clientId').value = ''; overlay('ovSetup'); };
