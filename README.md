@@ -18,8 +18,11 @@ Needs: Spotify Premium, a free GitHub account, a computer for the one-time setup
 ## YouTube playlists
 
 Paste a YouTube or YouTube Music playlist link (public or unlisted) the same way as a Spotify one.
-The app finds each video's song on Spotify and plays it there, so Spotify Premium is still needed.
-Videos without a clear match are left out and listed after loading.
+The videos play in the page itself, so these playlists don't need Spotify: choose "Continue without Spotify" at setup.
+The player is hidden until you reveal the song. Songs count under their video's upload year until they are played; then the real year
+is looked up on Genius (add a free access token under Settings) and on Spotify if you're logged in,
+or on MusicBrainz if neither knows the song. Upload years are marked with "?".
+Videos that can't be played outside YouTube are left out.
 
 The first time, the app asks for a free YouTube Data API v3 key and shows how to get one.
 The key is stored only in your browser (Settings > YouTube API key).
@@ -32,3 +35,7 @@ In this folder, run:
 
 Open http://127.0.0.1:8765/ and add exactly that address to the Redirect URIs of your Spotify app.
 Use 127.0.0.1, not localhost: Spotify doesn't accept localhost.
+
+To avoid entering your keys in every browser, copy `.env.example` to `.env` and fill it in. The app reads it at startup.
+If the keys are already in the app, Settings > "Copy keys for .env" copies them for pasting.
+Git ignores `.env`. Keep it on your own computer: anything that can open this local address can read it.
